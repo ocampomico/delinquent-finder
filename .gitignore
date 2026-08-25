@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Scraper output (lead data — do not commit)
+leads/
+*.csv
+
+# macOS
+.DS_Store
+
+# Claude Code local settings
+.claude/settings.local.json

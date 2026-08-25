@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# LA County tax-defaulted property lead config.
+#
+# column_map translates this source's raw ArcGIS field names (left) into the
+# output schema (right): property_address, parcel_id, amount_owed,
+# years_delinquent.
+# ---------------------------------------------------------------------------
+
+sources:
+
+  - name: la_county
+    state: CA
+    county: "Los Angeles"
+    type: arcgis_rest
+    # "TTC Secured Defaulted Property Taxes" — public ArcGIS layer.
+    endpoint: "https://services.arcgis.com/RmCCgQtiZLDCtblq/arcgis/rest/services/Secured%20Defaulted%20Tax%20Roll/FeatureServer/0/query"
+    # This table is HUGE (~1.5M rows) AND hierarchical: 4 record types joined
+    # by Group_Number+Group_ID_Year. We pull only Record_Type '02' (assessment
+    # detail) — the rows that actually carry the parcel AIN + tax amounts.
+    #   where:       server-side SQL filter (keeps us to RT02 only)
+    #   max_records: cap total pulled while testing (remove for full pull)
+    where: "Record_Type = '02'"
+    max_records: 5000
+    column_map:
+      Assessment_AIN: parcel_id        # plain "AIN" is null on ~all rows
+      Default_Count: years_delinquent  # count of years in default
+    # RT02 has no single total field — sum the components into amount_owed:
+    amount_fields:
+      - Tax_Due
+      - Penalty_Due
+      - Cost_Due
+    # Enrich each lead by joining the parcel roll on AIN to attach the
+    # property's physical (situs) address. NOTE: LA County open data does NOT
+    # publish owner name or mailing address — those need a licensed assessor
+    # roll or a skip-trace vendor keyed by AIN/address.
+    enrich:
+      endpoint: "https://services.arcgis.com/RmCCgQtiZLDCtblq/arcgis/rest/services/Parcels_2022Roll/FeatureServer/0/query"
+      join_local: parcel_id
+      join_remote: AIN
+      field_map:
+        SitusFullAddress: property_address
+    # One row per parcel (sum amount_owed across its assessment-year rows):
+    dedupe_on: parcel_id
+    # Drop leads with no usable mailing target:
+    require_fields:
+      - property_address
